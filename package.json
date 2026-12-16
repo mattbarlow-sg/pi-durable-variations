@@ -1,0 +1,62 @@
+{
+  "name": "pi-freehand",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Upstream FreeHand's agent loop on Pi Durable",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./dist/*": "./dist/*",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
+    "docs",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "bin": {
+    "pi-freehand": "dist/cli.js"
+  },
+  "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "build": "npm run clean && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm test && npm run build",
+    "start": "node dist/cli.js",
+    "experiment:overhead": "npm run build && node experiments/request-overhead/run.mjs",
+    "experiment:overhead:recount": "node experiments/request-overhead/recount.mjs",
+    "smoke:live": "npm run build && node dist/smoke.js",
+    "benchmark": "npm run build && node dist/benchmark/cli.js",
+    "benchmark:science": "npm run build && bash experiments/science/run.sh",
+    "test:science": "bash experiments/science/run.sh test",
+    "prepack": "npm run build",
+    "check:package": "node scripts/check-package.mjs"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "@earendil-works/chord": "1.10.0",
+    "@earendil-works/pi-ai": "1.10.0",
+    "@earendil-works/pi-durable": "1.10.0",
+    "@earendil-works/pi-schema": "1.10.0",
+    "@earendil-works/pi-telemetry": "1.10.0",
+    "@earendil-works/pi-tui": "1.10.0",
+    "proper-lockfile": "4.1.2"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "@types/proper-lockfile": "4.1.4",
+    "js-tiktoken": "1.0.21",
+    "typescript": "7.0.2",
+    "vitest": "4.1.12"
+  }
+}
