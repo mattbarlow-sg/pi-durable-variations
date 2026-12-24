@@ -48,6 +48,10 @@ node dist/cli.js input --session "$session" --conversation "$root" \
 
 The examples in [Historical inspection and forks](docs/native-host-cli.md) show how to capture IDs, inspect an edited transcript, fork from a historical entry, and give the child its own input. They also show how to test with a scripted loopback endpoint and **no live model**. Commands print JSON. The executable installed from `package.json` and `npm start -- …` use the same entry point as `node dist/cli.js`.
 
+## Recursive Code Mode in an embedding harness
+
+Use [createRecursiveCodeMode](docs/library.md#recursive-code-mode) to run the same editable transcript loop with Pi Durable's JavaScript Code Mode. The host supplies Bash and handles recursion through its own commands. Each conversation has its own transcript and durable script store.
+
 ## The RLM loop
 
 `--loop rlm` (library: `loop: 'rlm'`) keeps all of FreeHand and replaces its ReAct loop with a [Recursive Language Model](docs/rlm.md): the model's one tool is a Python REPL that holds each message as a variable, has FreeHand's bash as a function, and asks sub-agents from code, so outputs are values and not context. It needs `python3`. The default loop is upstream's.

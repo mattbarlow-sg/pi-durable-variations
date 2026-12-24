@@ -44,6 +44,8 @@ type Options = {
    * reasoning summary is asked for. Default false, which is a session (`session.py`): it sets both.
    */
   headless?: boolean;
+  /** Keep Pi's provider encoding (including Code Mode custom tool calls) in an embedding harness. */
+  nativeProvider?: boolean;
   faults?: { writerCheckpoint?: (event: { conversationId: ConversationId; point: WriterCheckpoint }) => void };
 };
 
@@ -201,7 +203,9 @@ export function createNativeScheduler(options: Options) {
           if (!repaired && !told) return undefined;
           return { messages: (await t.c.context(ctx)).messages };
         },
-        beforeProviderRequest: ({ model, payload }) => upstreamRequest(model.api, payload, options.headless !== true),
+        beforeProviderRequest: ({ model, payload }) => options.nativeProvider
+          ? developerNotes(model.api, payload)
+          : upstreamRequest(model.api, payload, options.headless !== true),
         afterResponse: async (answer, api, ctx) => (await transcript(api.conversationId, ctx)).responded(ctx, answer),
         // "A reply cut off by the output limit is not the model's decision to stop: it gets another call."
         onYield: async (answer, api, ctx) => {

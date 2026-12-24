@@ -50,7 +50,11 @@ async function terminalTurn() {
     await seen('fixture-answer-2'); // CLI and library history are visible in the terminal.
     child.stdin.write('terminal-question\r');
     await seen('fixture-answer-3');
-    child.stdin.write('\x04\x04');
+    // Rendering the last answer can precede the idle event. Send separate
+    // keystrokes so the terminal cannot coalesce both into a single input.
+    child.stdin.write('\x04');
+    await Promise.race([closed, delay(500)]);
+    if (child.exitCode === null && child.signalCode === null) child.stdin.write('\x04');
     assert.equal((await closed)[0], 0);
   } finally {
     if (child.exitCode === null && child.signalCode === null) child.kill();

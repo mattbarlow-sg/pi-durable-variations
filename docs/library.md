@@ -109,3 +109,49 @@ Where the model's shell reaches a folder by another path than the host does (a c
 From the checkout run `npm run check` and `npm run check:package`. The package check needs npm access to install dependencies. For the terminal step it uses Python 3.9+ (`python3` with the standard `pty` module) on macOS and util-linux `/usr/bin/script` on Linux.
 
 It installs the tarball in a temporary consumer, checks the license and third-party notices, compiles a strict TypeScript client and checks that importing the library loads no CLI or TUI. The library, JSON binary and terminal each submit a turn to one local scripted server using the same session. A final JSON transcript check verifies all three turns. No provider key is passed to that consumer.
+
+## Recursive Code Mode
+
+An application that already owns a Pi Durable harness can install FreeHand in that harness.
+Register the returned extensions before opening the harness, and apply the same agent settings to
+every agent, including children. This example uses a host-provided transcript path and Bash tool.
+
+```ts
+import { createFreeHandShellTool, createRecursiveCodeMode } from 'pi-freehand';
+
+const loop = createRecursiveCodeMode({
+  file: transcriptFile,
+  harness: () => harness,
+  models,
+  links: 'refuse',
+  bash: createFreeHandShellTool(agentDirectory),
+});
+for (const extension of loop.extensions) registry.install(extension);
+const agent = { model, modelTools: [loop.codemode], compaction: { enabled: false } };
+```
+
+Provide a working shell environment with `FREEHAND_SESSION` set to the directory of
+`transcript.json`. After closing the harness, await `loop.close()`. The default CLI
+and Python RLM loop keep their existing behavior.
+
+The model calls `codemode`. In each script, `await tools.bash({ command, description })`
+returns text. Nonzero exits throw with the shell result. Use `console.log` for selected
+output and `store` and `load` for small values across calls. Pi journals the calls and
+copies the store at the fork point. Each command has its own `timeout_s` (default 120 seconds).
+Await one call at a time for ordered work. For independent jobs, `await Promise.all(jobs.map(job => tools.bash(job)))`
+runs them concurrently and returns results in input order. A timeout or failed command
+rejects its promise. Use `Promise.allSettled` to wait for every job even when one fails.
+A crash never retries an interrupted shell command.
+The shell saves complete output to its log. Code Mode cannot spill files onto the host.
+
+The host supplies its delegation command through Bash and chooses whether children start
+fresh or fork. Private host tools stay outside script discovery and dispatch. The host is
+responsible for enforcing permissions, deadlines and recursion limits in its command handler.
+
+For a fresh child whose answer is a script value, call `runRecursiveQuery(api, ctx, options)`
+from the tool serving the shell command. In `options.prepare(tx, childId)`, enforce the
+host's recursion and concurrency limits, assign the child its identity and return the question.
+The transaction runs once per owning task. Use `options.ready(childId)` to restore its shell
+placement before submission. The child has a fresh conversation and store. The caller receives
+the final text as a string. A repeated call from the same task reattaches to that query.
+Use one task per independent question.
