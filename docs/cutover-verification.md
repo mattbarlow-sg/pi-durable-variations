@@ -2,7 +2,7 @@
 
 > **Historical.** This records the first native cutover. The checks it names were replaced when the library was brought to upstream parity; see [parity](freehand-parity.md).
 
-The original switch verified below used Pi Durable **1.7.0**. The combined main-branch release retains the later **1.10.0** upgrade and uses the same loopback and paired comparison suite against that installed runtime. The check below resolves the installed command target from `package.json`, builds it, and launches it in fresh processes against one temporary SQLite session. It does not use a preview executable. Provider responses are scripted on `127.0.0.1`; the assertions inspect the HTTP requests, not just the CLI’s exit status.
+The original switch verified below used Pi Durable **1.7.0**. The combined main-branch release retains the later **1.12.0** upgrade and uses the same loopback and paired comparison suite against that installed runtime. The check below resolves the installed command target from `package.json`, builds it, and launches it in fresh processes against one temporary SQLite session. It does not use a preview executable. Provider responses are scripted on `127.0.0.1`; the assertions inspect the HTTP requests, not just the CLI’s exit status.
 
 ## What the shipping command actually sends
 

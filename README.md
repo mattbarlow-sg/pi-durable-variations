@@ -1,6 +1,6 @@
 # Pi FreeHand
 
-`pi-freehand` is [upstream FreeHand](https://github.com/microsoft/FreeHand)'s agent loop on **Pi Durable 1.10.0**: one tool (bash), upstream's prompt, and a `transcript.json` the agent can edit to manage its own context. If the file changes, the agent's version is what gets sent next. The [parity statement](docs/freehand-parity.md) lists what matches upstream, what differs and why. Pi keeps the original records, so a conversation forked before an edit sees the old context and a fork after it sees the edit.
+`pi-freehand` is [upstream FreeHand](https://github.com/microsoft/FreeHand)'s agent loop on **Pi Durable 1.12.0**: one tool (bash), upstream's prompt, and a `transcript.json` the agent can edit to manage its own context. If the file changes, the agent's version is what gets sent next. The [parity statement](docs/freehand-parity.md) lists what matches upstream, what differs and why. Pi keeps the original records, so a conversation forked before an edit sees the old context and a fork after it sees the edit.
 
 **Breaking change:** sessions made before upstream parity (`native-host-v2` and older) are not opened. Start in a **new or empty session directory**. There is no reader or migration for older sessions; keep older directories and experiment evidence as they are.
 

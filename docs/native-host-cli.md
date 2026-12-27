@@ -1,6 +1,6 @@
 # Historical inspection and forks with `pi-freehand`
 
-The main FreeHand CLI and [TypeScript `NativeHost`](library.md) use Pi Durable 1.10.0 native sessions. `init` requires a new or empty directory; there is no importer, reader or write mode for pre-native FreeHand sessions. Without `--base-url`, select a model from the registered provider catalog (e.g. `openai/<id>` or `anthropic/<id>`). Provider credentials should only be configured for intended inference. `--base-url` is an **optional loopback test transport** using the OpenAI Responses adapter and dummy authentication, not a remote proxy setting. Neither passive inspection nor fork creation generates a model response.
+The main FreeHand CLI and [TypeScript `NativeHost`](library.md) use Pi Durable 1.12.0 native sessions. `init` requires a new or empty directory; there is no importer, reader or write mode for pre-native FreeHand sessions. Without `--base-url`, select a model from the registered provider catalog (e.g. `openai/<id>` or `anthropic/<id>`). Provider credentials should only be configured for intended inference. `--base-url` is an **optional loopback test transport** using the OpenAI Responses adapter and dummy authentication, not a remote proxy setting. Neither passive inspection nor fork creation generates a model response.
 
 ## Try it
 

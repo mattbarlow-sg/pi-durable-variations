@@ -47,7 +47,7 @@ describe('durable baseline host', () => {
     expect(result.submission.status).toBe('done');
     expect(result.answer).toBe('Created greeting.txt.');
     expect(await readFile(join(f.directory, 'greeting.txt'), 'utf8')).toBe('hello');
-    expect((await host.inspect()).manifest.runtime.durable).toBe('1.10.0');
+    expect((await host.inspect()).manifest.runtime.durable).toBe('1.12.0');
   });
 
   it('reopens an admitted input without resubmitting it', async () => {

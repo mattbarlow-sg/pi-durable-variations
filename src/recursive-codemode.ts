@@ -76,12 +76,12 @@ function scriptApi(api: ToolExecutionApi, functions: ReadonlySet<string>): ToolE
   // Pi assigns each call its own stable journal key. Admit independent jobs
   // immediately, preserving each call's cancellation context and timeout.
   const dispatch = ((name, args, ctx, options) => {
-    if (options?.wait === false) throw new Error('Code Mode must await nested calls.');
     if ((name !== 'bash' && !functions.has(name)) || options?.namespace !== undefined) {
       throw new Error(functions.size ? `Only bash, ${[...functions].join(', ')} are available to scripts.` : 'Only bash is available to scripts.');
     }
     ctx.abortSignal?.throwIfAborted();
-    return api.executeTool(name, args, ctx, options);
+    // Either overload passes through: Pi's Code Mode starts a call with wait: false, then awaits its result.
+    return api.executeTool(name, args, ctx, options as never);
   }) as ToolExecutionApi['executeTool'];
   return {
     ...api,

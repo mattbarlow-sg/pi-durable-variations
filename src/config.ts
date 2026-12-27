@@ -50,7 +50,7 @@ export function hash(value: string): string {
 // Persist every host policy that affects requests or scheduling; changes require a new session.
 export const RUNTIME = {
   application: 'pi-freehand/0.1.0',
-  durable: '1.10.0',
+  durable: '1.12.0',
   profileVersion: 1,
   promptHash: hash(BASELINE_PROMPT),
   tools: ['read', 'write', 'edit', 'bash'],

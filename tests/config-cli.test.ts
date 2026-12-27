@@ -34,7 +34,7 @@ it('changes the earlier profile hashes only for the declared Pi upgrade', async 
   for (const profile of ['baseline', 'shell'] as const) {
     const config = { profile, provider: 'faux', model: 'faux-1', cwd: '/workspace', thinking: 'off' as const, maxTurns: null };
     const runtime = runtimeFor(config);
-    expect(runtime.durable).toBe('1.10.0');
+    expect(runtime.durable).toBe('1.12.0');
     expect(hash(JSON.stringify({ config, runtime: { ...runtime, durable: '1.7.0' } }))).toBe(expected[profile]);
     expect(configHash(config)).toBe(hash(JSON.stringify({ config, runtime })));
     expect(configHash(config)).not.toBe(expected[profile]);

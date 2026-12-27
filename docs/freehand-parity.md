@@ -1,6 +1,6 @@
 # Parity with upstream FreeHand
 
-`pi-freehand` is [upstream FreeHand](https://github.com/microsoft/FreeHand)'s agent loop on Pi Durable. The target is upstream commit `67a968330f376e5b3791e2778caf27cd908c5781` (version 0.1.5), recorded in `UPSTREAM` in [`src/freehand/upstream.ts`](../src/freehand/upstream.ts). Pi Durable 1.10.0 is used unmodified.
+`pi-freehand` is [upstream FreeHand](https://github.com/microsoft/FreeHand)'s agent loop on Pi Durable. The target is upstream commit `67a968330f376e5b3791e2778caf27cd908c5781` (version 0.1.5), recorded in `UPSTREAM` in [`src/freehand/upstream.ts`](../src/freehand/upstream.ts). Pi Durable 1.12.0 is used unmodified.
 
 The rule of this port: **what the model is sent, and when, is what upstream sends.** Upstream's words are copied, not paraphrased, and each piece of behavior names the upstream function it follows. Pi Durable replaces upstream's storage and process model, and nothing else.
 
