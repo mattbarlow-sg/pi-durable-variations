@@ -70,6 +70,32 @@ it('keeps what was appended since the file was written after an edit made during
   ]);
 });
 
+it('puts images the model only added during the turn after the turn\'s own output', async () => {
+  const s = await session();
+  const t = s.transcript();
+  await t.sync(ctx, 'before the call');
+  const image = { role: 'user', content: [{ type: 'image', mimeType: 'image/png', data: 'aGk=' }] };
+  await s.change((items) => void items.push(image));
+  const [answer] = await s.append(assistant([call('b', 'view the image')]), result('b', '[exit 0, 0.1s]'));
+  await t.sync(ctx, 'mid-turn', { answer: answer! });
+  const sent = await s.sent();
+  // The image follows the call that added it and its result, not the transcript as the file had it.
+  expect(sent.map((m) => m.role)).toEqual(['user', 'assistant', 'toolResult', 'assistant', 'assistant', 'toolResult', 'user', 'user', 'user']);
+  expect(sent[6]).toMatchObject(image);
+  expect((await s.said())[0]).toBe('[harness] loaded your edited transcript.json (4 -> 5 items).');
+  expect(await s.items()).toEqual(JSON.parse(JSON.stringify(sent)));
+
+  // Between turns, or with anything else changed, the edit is the file as a whole, as before.
+  const other = await session();
+  const u = other.transcript();
+  await u.sync(ctx, 'before the call');
+  await other.change((items) => void items.push(image, { role: 'user', content: 'and a word' }));
+  const [next] = await other.append(assistant([call('b', 'view the image')]), result('b', '[exit 0, 0.1s]'));
+  await u.sync(ctx, 'mid-turn', { answer: next! });
+  expect((await other.sent()).map((m) => m.role)).toEqual(['user', 'assistant', 'toolResult', 'assistant', 'user', 'user', 'assistant', 'toolResult', 'user', 'user']);
+  expect((await other.said())[0]).toBe('[harness] loaded your edited transcript.json (4 -> 6 items; the 2 items of the current turn were appended after them).');
+});
+
 it('adds one status line for a turn, however often its end is repeated', async () => {
   const s = await session();
   const t = s.transcript();

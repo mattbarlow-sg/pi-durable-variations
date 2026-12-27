@@ -1,7 +1,7 @@
 /**
  * Text and rules taken from upstream FreeHand, so that the model is given the same words and
  * the same loop as upstream. Source: https://github.com/microsoft/FreeHand at commit
- * 67a968330f376e5b3791e2778caf27cd908c5781 (0.1.5), `src/freehand/prompt.md` and
+ * 51617ce7b2dd50bf6e340a920ecb166b28b30683 (0.2.0), `src/freehand/prompt.md` and
  * `src/freehand/runtime/agent.py` (MIT License, Copyright (c) Microsoft Corporation).
  * Each export names the upstream symbol it ports. Change these only to follow upstream.
  */
@@ -9,8 +9,8 @@ import type { Message } from '@earendil-works/pi-ai';
 
 export const UPSTREAM = {
   repository: 'https://github.com/microsoft/FreeHand',
-  commit: '67a968330f376e5b3791e2778caf27cd908c5781',
-  version: '0.1.5',
+  commit: '51617ce7b2dd50bf6e340a920ecb166b28b30683',
+  version: '0.2.0',
 } as const;
 
 /** `prompt.md`, byte for byte. `{transcript_path}` and `{image_part}` are filled by `renderPrompt`. */
@@ -198,6 +198,9 @@ export function rejectsTranscriptEdit(e: ModelFailure): boolean {
 }
 /** `image_input_error`. */
 export function imageInputError(body: string): boolean {
+  // A generic processing failure can also be transient. Only an explicit input rejection is permanent.
+  if (errorCode(body) === 'invalid_request_error' && /^could not process (?:the )?image[.!]?$/i.test(errorDetail(body)))
+    return true;
   return /input_image image_url normalization error|\binvalid_image(?:_[a-z]+)?\b|\binvalid image\b|\bimage data\b.*\b(?:invalid|valid image|decode)\b/i.test(
     body,
   );

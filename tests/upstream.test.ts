@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { HeadTail } from '../src/freehand/head-tail.js';
+import { upstreamRequest } from '../src/freehand/native-scheduler.js';
 import {
   BASH_DESCRIPTION_ARGUMENT,
   bashDescription,
@@ -22,7 +23,7 @@ import {
 } from '../src/freehand/upstream.js';
 
 it('carries upstream prompt.md byte for byte', () => {
-  expect(UPSTREAM.commit).toBe('67a968330f376e5b3791e2778caf27cd908c5781');
+  expect(UPSTREAM).toMatchObject({ commit: '51617ce7b2dd50bf6e340a920ecb166b28b30683', version: '0.2.0' });
   expect(createHash('sha256').update(PROMPT).digest('hex')).toBe(
     'aea7a9a804c2c1fa32fc42b90b36dd4cc49cc320afddf1f8ea624766e010802c',
   );
@@ -105,6 +106,12 @@ it('tells apart the failures a rewrite cannot repair and the ones it can', () =>
   expect(imageRejected(modelFailure('OpenAI API error (400): input[2].content[0] invalid image data'))).toBe(true);
   expect(imageRejected(modelFailure('{"error":{"code":"invalid_image","message":"invalid_image"}}'))).toBe(true);
   expect(imageRejected(modelFailure('OpenAI API error (500): image'))).toBe(false);
+  // Inside a stream, "could not process image" is permanent only as an explicit rejection of the input.
+  const unprocessed = (type: string, message: string) => imageRejected(modelFailure(JSON.stringify({ error: { type, message } })));
+  expect(unprocessed('invalid_request_error', 'Could not process image.')).toBe(true);
+  expect(unprocessed('invalid_request_error', 'could not process the image')).toBe(true);
+  expect(unprocessed('server_error', 'Could not process image.')).toBe(false);
+  expect(unprocessed('invalid_request_error', 'Could not process image right now, try again')).toBe(false);
   expect(reasoningRejected(modelFailure('OpenAI API error (400): encrypted content could not be verified'))).toBe(true);
   expect(reasoningRejected(modelFailure('OpenAI API error (403): reasoning'))).toBe(false);
 });
@@ -135,4 +142,14 @@ it('knows a context that no longer fits as upstream does, before it looks for a 
   expect(overflow(failure('400: {"error":{"type":"invalid_request_error","message":"input[1]: unknown item"}}'))).toBe(false);
   // The same failure would pass for a rejected edit, which is why the order matters.
   expect(rejectsTranscriptEdit(failure('400: {"error":{"code":"context_length_exceeded","message":"too long"}}'))).toBe(true);
+});
+
+it('sends an earlier answer back with the fields upstream keeps: its phase where the service named one', () => {
+  const answer = (extra: object) => ({ type: 'message', role: 'assistant', id: 'msg_1', status: 'completed', content: [], ...extra });
+  const sent = upstreamRequest('openai-responses', { input: [answer({ phase: 'commentary' }), answer({}), answer({ phase: '' })] });
+  expect((sent!.payload as { input: unknown[] }).input).toEqual([
+    { type: 'message', role: 'assistant', content: [], phase: 'commentary' },
+    { type: 'message', role: 'assistant', content: [] },
+    { type: 'message', role: 'assistant', content: [] },
+  ]);
 });

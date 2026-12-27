@@ -27,6 +27,11 @@ export const FREEHAND_SHELL_PARAMETERS = obj({
   timeout_s: opt(int({ description: BASH_TIMEOUT_ARGUMENT })),
   description: str({ description: BASH_DESCRIPTION_ARGUMENT }),
 });
+/** `tool_specs(interactive=False)`: a headless run has no person to read a description, so none is asked for. */
+export const FREEHAND_HEADLESS_SHELL_PARAMETERS = obj({
+  command: str(),
+  timeout_s: opt(int({ description: BASH_TIMEOUT_ARGUMENT })),
+});
 function account(): string {
   try {
     return userInfo().username;
@@ -40,18 +45,28 @@ function account(): string {
  * then `[exit N, 1.2s]` or `[killed after Ns timeout]`, and nothing else. The whole output is in a
  * file the cut names.
  */
-export function createFreeHandShellTool(sessionDirectory: (conversationId: number) => string) {
+export function createFreeHandShellTool(
+  sessionDirectory: (conversationId: number) => string,
+  /** `headless`: upstream's run without a person (`Agent.run`), whose bash takes no `description`. */
+  options: { headless?: boolean } = {},
+) {
+  const headless = options.headless === true;
   return defineTool({
     name: 'bash',
     description: bashDescription(account(), BASH_TIMEOUT_S),
-    parameters: FREEHAND_SHELL_PARAMETERS,
+    // One type for both: the description is only ever read as an optional string.
+    parameters: (headless ? FREEHAND_HEADLESS_SHELL_PARAMETERS : FREEHAND_SHELL_PARAMETERS) as typeof FREEHAND_SHELL_PARAMETERS,
     replay: 'unsafe',
     executionMode: 'sequential',
     // `invalid_arguments`: the model is asked for a description, but only a command is needed to run, and
     // `tool_bash` takes the seconds as a number in any spelling.
     prepareArguments: (args) => {
       if (!args || typeof args !== 'object' || Array.isArray(args)) return args as never;
-      const { timeout_s: seconds, ...rest } = args as Record<string, unknown>;
+      const { timeout_s: seconds, ...given } = args as Record<string, unknown>;
+      // A headless run asks for no description; one that comes anyway is passed over, as `tool_bash` reads only
+      // the arguments it knows.
+      const { description: _description, ...plain } = given;
+      const rest = headless ? plain : given;
       const timeout =
         typeof seconds === 'string' && /^\d+(\.\d+)?$/.test(seconds.trim())
           ? Math.trunc(Number(seconds))
@@ -60,7 +75,7 @@ export function createFreeHandShellTool(sessionDirectory: (conversationId: numbe
             : seconds;
       return {
         ...rest,
-        ...(typeof rest.description === 'string' ? {} : { description: '' }),
+        ...(headless || typeof rest.description === 'string' ? {} : { description: '' }),
         ...(timeout === undefined || timeout === null ? {} : { timeout_s: timeout }),
       } as never;
     },

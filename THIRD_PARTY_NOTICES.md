@@ -5,7 +5,7 @@ The following materials retain their own licenses.
 
 ## Microsoft FreeHand
 
-[FreeHand 0.1.5](https://github.com/microsoft/FreeHand/tree/67a968330f376e5b3791e2778caf27cd908c5781)
+[FreeHand 0.2.0](https://github.com/microsoft/FreeHand/tree/51617ce7b2dd50bf6e340a920ecb166b28b30683)
 provides the prompt, Bash tool descriptions, agent loop rules and skill handling
 ported in `src/freehand/`. The RLM prompt retains parts of the FreeHand prompt.
 The Science adapter uses FreeHand's Harbor environment note.

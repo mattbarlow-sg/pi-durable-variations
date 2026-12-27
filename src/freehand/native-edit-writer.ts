@@ -28,6 +28,7 @@ import {
   type SubmissionId,
 } from '@earendil-works/pi-durable';
 import { NATIVE_METER } from '../usage.js';
+import { canonical } from './json.js';
 import {
   encodeTranscript,
   normalizeItems,
@@ -118,6 +119,12 @@ const lastAssistant = (messages: readonly Message[]) =>
   messages.findLast((m): m is AssistantMessage => m.role === 'assistant');
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+/** `_image_message`: a message of the person's that holds an image, with or without text, and nothing else. */
+const imageMessage = (m: Message) =>
+  m.role === 'user' &&
+  typeof m.content !== 'string' &&
+  m.content.some((part) => part.type === 'image') &&
+  m.content.every((part) => part.type === 'image' || part.type === 'text');
 
 export class Transcript {
   private line: Promise<unknown> = Promise.resolve();
@@ -231,7 +238,15 @@ export class Transcript {
             throw new TranscriptLoadError('the context was replaced since this file was written');
           const shown = renderTranscript(view, state.base ?? latest);
           const next = normalizeItems(raw, await this.origin(ctx, view), now);
-          const { edits, extra } = shown.compile(next);
+          // An edit made during the turn that only adds images to the end, the way the prompt says to view
+          // one: they follow the turn's own output, which keeps the prefix the model's reasoning was made on.
+          const added = next.slice(shown.items.length);
+          const viewing =
+            when === 'mid-turn' &&
+            added.length > 0 &&
+            added.every(imageMessage) &&
+            shown.items.every((m, i) => canonical(m) === canonical(next[i]!));
+          const { edits, extra } = viewing ? { edits: [], extra: added } : shown.compile(next);
           const last = lastAssistant(view.messages);
           const tokens = estimateTokens(last ? requestTokens(last) : 0, shown.items, next);
           drafts.push({
@@ -251,7 +266,7 @@ export class Transcript {
               imagesAfter: tokens.imagesAfter,
             },
           });
-          notes.push(NOTES.loaded(TRANSCRIPT_FILE, shown.items.length, next.length, shown.tail));
+          notes.push(NOTES.loaded(TRANSCRIPT_FILE, shown.items.length, next.length, viewing ? 0 : shown.tail));
           adopted = true;
         } catch (error) {
           if (!(error instanceof TranscriptLoadError)) throw error;
@@ -395,8 +410,9 @@ export class Transcript {
    * that the same request can be made again, and returns whether it did; a failure it can do nothing
    * about is left to whoever reads the run's error. Each failure is looked at once.
    *
-   * Upstream puts its last accepted file back, which also loses the turn the edit was made in. Here
-   * only the edit is undone: the turn's own records were never the model's to write, so they stay.
+   * Upstream puts its last accepted file back and, after it, the items of the turn the edit was made in
+   * (`_edit_tail`). Here only the edit is undone, which leaves the same: the turn's own records were
+   * never the model's to write, so they stay.
    */
   repair(ctx: Context): Promise<boolean> {
     return this.alone(async () => {

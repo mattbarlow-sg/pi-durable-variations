@@ -96,11 +96,11 @@ A skill is a directory with a `SKILL.md` that opens with its `name:` and `descri
 ```ts
 import { skillDirs, skillsContext } from 'pi-freehand';
 
-const folders = skillDirs(join(homedir(), '.freehand'), [process.cwd()]); // upstream's places, or any folders
+const folders = skillDirs(join(homedir(), '.freehand'), [process.cwd()], homedir()); // upstream's places, or any folders
 await host.input(root, requestId, (await skillsContext(folders)) + 'Cut the 2.0 release.'); // first message only
 ```
 
-`skillsContext(folders)` is `''` when there is no skill to tell of, so a session without skills starts as it always did. The host names the folders: the library reads no settings and asks no one whether a folder is trusted, so pass a project's folders only where its files are trusted. A later folder replaces a skill of the same name from an earlier one. A skill with `disable-model-invocation: true` is found (`skills`) and not told to the model; `useSkillMessage(skill, words)` is the message that asks for one skill by name.
+`skillsContext(folders)` is `''` when there is no skill to tell of, so a session without skills starts as it always did. The host names the folders: the library reads no settings and asks no one whether a folder is trusted, so pass a project's folders only where its files are trusted. With the person's home as the third argument, `skillDirs` also names `~/.agents/skills` before FreeHand's own and never takes the home folder for a project. A later folder replaces a skill of the same name from an earlier one. The first 64 KiB of a `SKILL.md` are read for its header. A skill with `disable-model-invocation: true`, or whose header does not close within what is read, is found (`skills`) and not told to the model; `useSkillMessage(skill, words)` is the message that asks for one skill by name.
 
 Where the model's shell reaches a folder by another path than the host does (a container, a sandbox with its own mounts), name both: `{ folder: '/host/skills', shownAs: '/mnt/skills' }`. `skills`, `skillsBlock` and `contextBlock` are the same steps one at a time, for a host that puts more than skills before the first message.
 

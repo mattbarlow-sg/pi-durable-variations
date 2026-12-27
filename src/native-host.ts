@@ -260,7 +260,11 @@ export class NativeHost {
         headless: config.headless === true,
       });
       // Upstream's prompt, whole and word for word; it names this conversation's own transcript file.
-      const bash = createFreeHandShellTool((id) => dirname(nativeFilePath(dir, id)));
+      // A headless run's bash has no `description`. In the RLM loop bash is a function of the REPL, not a tool the
+      // model is shown, and keeps the argument its driver passes.
+      const bash = createFreeHandShellTool((id) => dirname(nativeFilePath(dir, id)), {
+        headless: config.headless === true && config.loop !== 'rlm',
+      });
       const shellEnv = (conversationId: number) => ({
         // Upstream's name for the folder the transcript is in, and this library's older name for the file.
         FREEHAND_SESSION: dirname(nativeFilePath(dir, conversationId)),

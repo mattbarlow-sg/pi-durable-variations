@@ -133,13 +133,13 @@ export function upstreamRequest(
   }
   if (Array.isArray(body.tools) && body.tools.length) body.parallel_tool_calls = true;
   // `digest` and `body`: of what the model said, upstream keeps and sends back these fields and no others.
-  // So an earlier answer carries no `id`, `status` or `phase`.
+  // So an earlier answer carries no `id` or `status`, and its `phase` only where the service named one.
   input = input.map((item) => {
     if (!isItem(item)) return item;
     if (item.type === undefined && typeof item.role === 'string') return { type: 'message', ...item };
     const keep =
       item.type === 'message' && item.role === 'assistant'
-        ? ['type', 'role', 'content']
+        ? ['type', 'role', 'content', ...(typeof item.phase === 'string' && item.phase ? ['phase'] : [])]
         : item.type === 'function_call'
           ? ['type', 'call_id', 'name', 'arguments']
           : item.type === 'reasoning'

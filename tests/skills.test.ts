@@ -45,6 +45,14 @@ it('reads the lines that open a SKILL.md as upstream front_matter does', () => {
   expect(frontMatter('name: release\n---\n')).toEqual({});
   expect(frontMatter('')).toEqual({});
   expect(frontMatter(' --- \nname: x')).toEqual({ name: 'x' });
+  // Quotes come off as one pair around the whole value; a `---` that is indented does not close the header.
+  expect(frontMatter('---\na: "it\'s"\nb: \'\'both\'\'\nc: "open\nd: don\'t\n ---\ne: "\n---\nf: after\n')).toEqual({
+    a: "it's",
+    b: "'both'",
+    c: '"open',
+    d: "don't ---",
+    e: '"',
+  });
 });
 
 it('finds each skill once, the later folder over the earlier, and tells the model in upstream words', async () => {
@@ -63,6 +71,16 @@ it('finds each skill once, the later folder over the earlier, and tells the mode
     const dirs = skillDirs(join(root, 'home'), [join(root, 'work'), join(root, 'work')]);
     expect(dirs).toEqual([mine, theirs, join(root, 'work', '.freehand', 'skills')]);
     expect(skillDirs(undefined)).toEqual([]);
+    // With the person's home: the skills shared between agents come first where FreeHand's folder is its
+    // `.freehand`, and the home itself is no project.
+    const person = join(root, 'person');
+    expect(skillDirs(join(person, '.freehand'), [person, join(root, 'work')], person)).toEqual([
+      join(person, '.agents', 'skills'),
+      join(person, '.freehand', 'skills'),
+      theirs,
+      join(root, 'work', '.freehand', 'skills'),
+    ]);
+    expect(skillDirs(join(root, 'elsewhere'), [], person)).toEqual([join(root, 'elsewhere', 'skills')]);
 
     const found = await skills(dirs);
     expect(found).toEqual([
@@ -120,5 +138,23 @@ it('names a skill by the path the shell of the model reaches it by', async () =>
       '<context>\n<environment>\ncwd: /work\n</environment>\n<skills>\nInstructions the person keeps for particular kinds of task, one file each. Read a file when your task matches its description.\n' +
         `- long: ${found[0]!.description} (/mnt/skills/long/SKILL.md)\n- plain:  (/mnt/skills/plain/SKILL.md)\n</skills>\n</context>\n\n`,
     );
+  });
+});
+
+it('reads the first 64 KiB of a SKILL.md, and does not tell the model of a skill whose header it did not see close', async () => {
+  await folder(async (root) => {
+    const pad = (n: number) => `pad: ${'x'.repeat(n)}\n`;
+    // The header closes within the limit, with a byte order mark before it.
+    await skill(root, 'a-closed', `\ufeff---\nname: closed\n${pad(60_000)}description: far down\n---\n`);
+    // The header is longer than what is read: a later `disable-model-invocation` could be out of sight.
+    await skill(root, 'b-open', `---\nname: open\n${pad(70_000)}disable-model-invocation: true\n---\n`);
+    // A line the limit cuts is left out, so it cannot name the skill by half a name.
+    await skill(root, 'c-cut', `---\n${pad(64 * 1024 - 4 - 5 - 1 - 10)}name: ${'n'.repeat(40)}\n---\n`);
+    await mkdir(join(root, 'd-folder', 'SKILL.md'), { recursive: true });
+    expect((await skills([root])).map(({ name, description, modelInvocation }) => ({ name, description, modelInvocation }))).toEqual([
+      { name: 'closed', description: 'far down', modelInvocation: true },
+      { name: 'open', description: '', modelInvocation: false },
+      { name: 'c-cut', description: '', modelInvocation: false },
+    ]);
   });
 });

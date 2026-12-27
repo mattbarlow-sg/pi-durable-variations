@@ -334,6 +334,14 @@ it('runs headless as upstream\'s runtime does: no window in the status line and 
   expect((await s.host.input(s.root, 'k', 'say hello')).status).toBe('done');
   const [first, second] = s.requests as [Body, Body];
   expect(first.reasoning).toEqual({ effort: 'high' });
+  // `tool_specs(interactive=False)`: no person reads a description, so bash asks for none.
+  expect((first.tools as any[])[0].parameters).toEqual({
+    type: 'object',
+    properties: { command: { type: 'string' }, timeout_s: { type: 'integer', description: 'seconds before the command is killed' } },
+    required: ['command'],
+    additionalProperties: false,
+  });
+  expect(outputs(second)).toEqual([expect.stringMatching(/^hello\n\[exit 0, /)]);
   expect(texts(second).at(-1)).toEqual({
     role: 'developer',
     text: expect.stringMatching(

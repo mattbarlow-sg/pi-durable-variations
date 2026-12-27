@@ -5,14 +5,14 @@
  * context until then.
  *
  * Source: https://github.com/microsoft/FreeHand at the commit in `UPSTREAM`, `src/freehand/session.py`
- * (`front_matter`, `skill_dirs`, `skills`, `context_block`) and `src/freehand/usercommands.py` (`expand`), MIT
+ * (`front_matter`, `_parse_header`, `_skill_lines`, `skill_dirs`, `skills`, `context_block`) and `src/freehand/usercommands.py` (`expand`), MIT
  * License, Copyright (c) Microsoft Corporation. Each export names the upstream symbol it ports.
  *
  * Upstream decides where to look from its own home folder, the current directory and whether the person trusts
  * the folder. Here the host names the folders: this module asks no one and reads no settings.
  */
-import { readdir, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { open, readdir, stat } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 
 /** One skill as `skills` finds it. */
 export type Skill = {
@@ -22,7 +22,8 @@ export type Skill = {
   description: string;
   /** The SKILL.md as the model reaches it with bash. */
   path: string;
-  /** False when the SKILL.md says `disable-model-invocation: true`: the model is not told of it. */
+  /** False when the SKILL.md says `disable-model-invocation: true`, or its header does not close within the
+   * 64 KiB that are read: the model is not told of it. */
   modelInvocation: boolean;
 };
 
@@ -43,16 +44,15 @@ function splitLines(text: string): string[] {
 const firstCharacters = (text: string, n: number) => (text.length <= n ? text : Array.from(text).slice(0, n).join(''));
 
 /**
- * `front_matter`: the `key: value` lines between the two `---` lines that open a SKILL.md. A value may be quoted,
- * or run over indented lines after `>` or `|`. Nothing else of YAML is read.
+ * `_parse_header`: the fields, and whether the header was seen whole (or there is none at all). A header that
+ * does not close within what was read may hide a later `disable-model-invocation`.
  */
-export function frontMatter(text: string): Record<string, string> {
-  const lines = splitLines(text);
-  if (!lines.length || lines[0]!.trim() !== '---') return {};
+function parseHeader(lines: readonly string[]): { fields: Record<string, string>; complete: boolean } {
+  if ((lines[0] ?? '').trim() !== '---') return { fields: {}, complete: true };
   const out: Record<string, string> = Object.create(null) as Record<string, string>;
   let key: string | undefined;
   for (const line of lines.slice(1)) {
-    if (line.trim() === '---') break;
+    if (line.trimEnd() === '---') return { fields: { ...out }, complete: true };
     if (key && (line[0] === ' ' || line[0] === '\t')) {
       out[key] = `${out[key]} ${line.trim()}`.trim();
       continue;
@@ -62,24 +62,78 @@ export function frontMatter(text: string): Record<string, string> {
     const name = line.slice(0, at);
     if (!name.trim() || name.trimStart().startsWith('#')) continue;
     key = name.trim();
-    const value = line.slice(at + 1).trim();
-    out[key] = ['>', '|', '>-', '|-'].includes(value) ? '' : value.replace(/^["']+|["']+$/g, '');
+    let value = line.slice(at + 1).trim();
+    if (['>', '|', '>-', '|-'].includes(value)) value = '';
+    // One pair of quotes around the whole value, and only a pair.
+    else if (value.length >= 2 && (value[0] === '"' || value[0] === "'") && value.at(-1) === value[0]) value = value.slice(1, -1);
+    out[key] = value;
   }
-  return { ...out };
+  return { fields: { ...out }, complete: false };
+}
+
+/**
+ * `front_matter`: the `key: value` lines between the two `---` lines that open a SKILL.md. A value may be quoted,
+ * or run over indented lines after `>` or `|`. Nothing else of YAML is read.
+ */
+export function frontMatter(text: string): Record<string, string> {
+  return parseHeader(splitLines(text)).fields;
+}
+
+/** `_skill_lines`: how much of a SKILL.md is read for its header. */
+const SKILL_SCAN_BYTES = 64 * 1024;
+/**
+ * `_skill_lines`: the lines of the first 64 KiB of a file, each with its line end, cut at `\n` only. A line the
+ * limit cuts is left out: a cut field could give the skill another name. A byte order mark opens no header.
+ */
+async function skillLines(path: string): Promise<string[]> {
+  // `is_file`, before the file is opened: a pipe at this name would hold the reader.
+  if (!(await stat(path)).isFile()) throw new Error('not a regular file');
+  const file = await open(path, 'r');
+  let bytes: Buffer;
+  try {
+    const buffer = Buffer.alloc(SKILL_SCAN_BYTES);
+    let filled = 0;
+    for (let read = -1; read !== 0 && filled < buffer.length; filled += read)
+      read = (await file.read(buffer, filled, buffer.length - filled, filled)).bytesRead;
+    bytes = buffer.subarray(0, filled);
+  } finally {
+    await file.close();
+  }
+  const lines: string[] = [];
+  for (let start = 0; start < bytes.length; ) {
+    const end = bytes.indexOf(0x0a, start);
+    if (end < 0 && bytes.length === SKILL_SCAN_BYTES) break;
+    const line = bytes.subarray(start, end < 0 ? bytes.length : end + 1);
+    lines.push(new TextDecoder('utf-8', { ignoreBOM: lines.length > 0 }).decode(line));
+    start += line.length;
+  }
+  return lines;
 }
 
 /** `_model_invocation`. */
 const modelInvocation = (value: string | undefined) => !['true', 'yes', '1'].includes((value ?? '').trim().toLowerCase());
 
 /**
- * `skill_dirs`: where upstream looks. The person's own skills (`<home>/skills`), then, for each base the host
- * names (upstream: the repository's root and the current directory, in a folder the person trusts),
- * `<base>/.agents/skills` and `<base>/.freehand/skills`. A base named twice is looked in once.
+ * `skill_dirs`: where upstream looks, in increasing order of precedence. The person's own skills (`<home>/skills`,
+ * `home` being FreeHand's folder), then, for each base the host names (upstream: the repository's root and the
+ * current directory, in a folder the person trusts), `<base>/.agents/skills` and `<base>/.freehand/skills`. A
+ * folder named twice is looked in once, at its first place.
+ *
+ * `userHome` is the person's home folder. Where FreeHand's folder is its `.freehand`, the skills the person shares
+ * between agents (`<userHome>/.agents/skills`) come first. The home folder is never a base: its skills are the
+ * person's own and do not go over them as a project's would.
  */
-export function skillDirs(home: string | undefined, bases: readonly string[] = []): string[] {
-  const dirs = home === undefined ? [] : [join(home, 'skills')];
-  for (const base of new Set(bases)) dirs.push(join(base, '.agents', 'skills'), join(base, '.freehand', 'skills'));
-  return dirs;
+export function skillDirs(home: string | undefined, bases: readonly string[] = [], userHome?: string): string[] {
+  const dirs = new Set<string>();
+  if (home !== undefined) {
+    if (userHome !== undefined && resolve(home) === resolve(userHome, '.freehand')) dirs.add(join(userHome, '.agents', 'skills'));
+    dirs.add(join(home, 'skills'));
+  }
+  for (const base of new Set(bases)) {
+    if (userHome !== undefined && resolve(base) === resolve(userHome)) continue;
+    for (const folder of ['.agents', '.freehand']) dirs.add(join(base, folder, 'skills'));
+  }
+  return [...dirs];
 }
 
 /**
@@ -98,19 +152,19 @@ export async function skills(folders: readonly SkillFolder[]): Promise<Skill[]> 
       continue;
     }
     for (const directory of names) {
-      let text: string;
+      let header: ReturnType<typeof parseHeader>;
       try {
-        text = await readFile(join(folder, directory, SKILL_FILE), 'utf8');
+        header = parseHeader(await skillLines(join(folder, directory, SKILL_FILE)));
       } catch {
         continue;
       }
-      const meta = frontMatter(firstCharacters(text, 8000));
+      const meta = header.fields;
       const name = meta.name || directory;
       found.set(name, {
         name,
         description: firstCharacters((meta.description ?? '').split(/\s+/).filter(Boolean).join(' '), 500),
         path: `${shownAs.replace(/\/+$/, '')}/${directory}/${SKILL_FILE}`,
-        modelInvocation: modelInvocation(meta['disable-model-invocation']),
+        modelInvocation: header.complete && modelInvocation(meta['disable-model-invocation']),
       });
     }
   }
