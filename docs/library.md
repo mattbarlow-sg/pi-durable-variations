@@ -135,7 +135,10 @@ Provide a working shell environment with `FREEHAND_SESSION` set to the directory
 and Python RLM loop keep their existing behavior.
 
 The model calls `codemode`. In each script, `await tools.bash({ command, description })`
-returns text. Nonzero exits throw with the shell result. Use `console.log` for selected
+returns text. Nonzero exits throw. The error holds the output when it is at most 1,000 characters
+(`FAILURE_SHOWN`); a longer one is left in its log and the error holds the exit line and the log's
+path, so a failure a script does not catch never puts a long output in the context. A script that
+wants the output reads the log with another command. Use `console.log` for selected
 output and `store` and `load` for small values across calls. Pi journals the calls and
 copies the store at the fork point. Each command has its own `timeout_s` (default 120 seconds).
 Await one call at a time for ordered work. For independent jobs, `await Promise.all(jobs.map(job => tools.bash(job)))`
@@ -145,7 +148,15 @@ A crash never retries an interrupted shell command.
 The shell saves complete output to its log. Code Mode cannot spill files onto the host.
 
 The host supplies its delegation command through Bash and chooses whether children start
-fresh or fork. Private host tools stay outside script discovery and dispatch. The host is
+fresh or fork. Private host tools stay outside script discovery and dispatch.
+
+To offer a host tool to scripts as a function beside Bash, such as delegation whose answer should
+land in a variable, name it in `functions`: `functions: [{ name: 'delegate', prompt: 'await
+tools.delegate({ instructions }) returns the child\'s answer.' }]`. Install the tool yourself with
+`callers: ['tools']`; the tool decides who may call it. The sentence is added to the prompt after
+Bash's. Pi cuts a tool's text at its `outputLimits` (51,200 bytes when it names none), so a function
+whose whole answer a script should hold names limits that fit it. Every tool that is not named
+stays outside scripts. The host is
 responsible for enforcing permissions, deadlines and recursion limits in its command handler.
 
 For a fresh child whose answer is a script value, call `runRecursiveQuery(api, ctx, options)`

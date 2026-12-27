@@ -50,7 +50,7 @@ The examples in [Historical inspection and forks](docs/native-host-cli.md) show 
 
 ## Recursive Code Mode in an embedding harness
 
-Use [createRecursiveCodeMode](docs/library.md#recursive-code-mode) to run the same editable transcript loop with Pi Durable's JavaScript Code Mode. The host supplies Bash and handles recursion through its own commands. Each conversation has its own transcript and durable script store.
+Use [createRecursiveCodeMode](docs/library.md#recursive-code-mode) to run the same editable transcript loop with Pi Durable's JavaScript Code Mode. The host supplies Bash and handles recursion through its own commands, or names a tool of its own for scripts to call as a function. A long output of a failed command stays in its log and out of the context. Each conversation has its own transcript and durable script store.
 
 ## The RLM loop
 

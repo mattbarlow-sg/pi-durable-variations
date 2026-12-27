@@ -29,4 +29,4 @@ export {
   type Skill,
   type SkillFolder,
 } from './freehand/skills.js';
-export { createRecursiveCodeMode, runRecursiveQuery } from './recursive-codemode.js';
+export { createRecursiveCodeMode, FAILURE_SHOWN, offloadFailure, runRecursiveQuery, type ScriptFunction } from './recursive-codemode.js';

@@ -11,7 +11,7 @@ import { createRegistry, defineExtension, defineTool, Harness } from '@earendil-
 import { NodeExecutionEnv } from '@earendil-works/pi-durable/env/node';
 import { openNodeSqliteStorage } from '@earendil-works/pi-durable/storage/sqlite/node';
 import { obj } from '@earendil-works/pi-schema';
-import { createFreeHandShellTool, createRecursiveCodeMode, nativeFilePath, runRecursiveQuery } from '../src/index.js';
+import { createFreeHandShellTool, createRecursiveCodeMode, FAILURE_SHOWN, nativeFilePath, offloadFailure, runRecursiveQuery } from '../src/index.js';
 
 const script = (id: string, code: string) =>
   fauxAssistantMessage([fauxToolCall('codemode', { code }, { id })], { stopReason: 'toolUse' });
@@ -244,3 +244,118 @@ it('runs a fresh child through the host and returns its answer to the script onc
     await rm(dir, { recursive: true, force: true });
   }
 }, 30_000);
+
+it('keeps a long failed output out of the context, and gives scripts only the host functions that were named', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'recursive-offload-'));
+  const file = (id: number) => nativeFilePath(dir, id);
+  const faux = fauxProvider({ models: [{ id: 'test', contextWindow: 100_000 }], tokensPerSecond: 1_000_000 });
+  const models = createModels();
+  models.setProvider(faux.provider);
+  const sent: Message[][] = [];
+  let hidden = 0;
+  const answer = 'CHILD-ANSWER-' + 'a'.repeat(60_000) + '-END';
+  const backend = defineExtension({
+    name: 'host',
+    tools: [
+      defineTool({
+        name: 'delegate', description: 'Host delegation.', parameters: obj({}), callers: ['tools'],
+        // Pi cuts a tool's text at its limits (51,200 bytes when none is named): a host that wants the whole
+        // answer in the script's variable names limits that hold it.
+        outputLimits: { maxBytes: 1_000_000, maxLines: 100_000, retain: 'tail' },
+        execute: async () => ({ output: [{ type: 'text', text: answer }] }),
+      }),
+      defineTool({
+        name: 'privateDoor', description: 'Host-only capability.', parameters: obj({}), callers: ['tools'],
+        execute: async () => { hidden++; return { output: [{ type: 'text', text: 'side effect' }] }; },
+      }),
+    ],
+  });
+  // 30,000 characters of a marker that no script spells out, then a failure. Small: a few words, then a failure.
+  const long = `'${process.execPath}' -e 'process.stdout.write(("SPILLED"+"-OUTPUT ").repeat(2000)); process.exit(3)'`;
+  faux.setResponses([
+    script('uncaught', `await tools.bash({ command: ${JSON.stringify(long)} });`),
+    script('small', 'await tools.bash({ command: "echo SMALL-REASON >&2; exit 4" });'),
+    script('caught', `
+      let message = "";
+      try { await tools.bash({ command: ${JSON.stringify(long)} }); } catch (error) { message = error.message; }
+      const path = message.match(/all of it is in (.+)\\]$/)[1];
+      const whole = await tools.bash({ command: "cat '" + path + "'" });
+      console.log("exit=" + message.split("\\n")[0].slice(0, 7) + " short=" + (message.length < 400) + " read=" + whole.split("SPILLED" + "-OUTPUT").length);
+    `),
+    script('functions', `
+      const child = await tools.delegate({});
+      let denied = "";
+      try { await tools.privateDoor({}); } catch (error) { denied = error.message; }
+      console.log("length=" + child.length + " end=" + child.slice(-4) + " denied=" + denied);
+    `),
+    fauxAssistantMessage('Done.'),
+  ].map((response) => (request) => {
+    sent.push(structuredClone(request.messages));
+    return response;
+  }));
+  const bash = createFreeHandShellTool((id) => dirname(file(id)));
+  let harness!: Harness;
+  const sentence = 'await tools.delegate({}) returns a child answer.';
+  const runtime = createRecursiveCodeMode({ file, harness: () => harness, models, bash, functions: [{ name: 'delegate', prompt: sentence }] });
+  const registry = createRegistry();
+  const extensions = [...runtime.extensions, backend];
+  for (const extension of extensions) registry.install(extension);
+  try {
+    harness = await Harness.open(await openNodeSqliteStorage(join(dir, 'state.sqlite')), {
+      registry, models,
+      env: ({ conversationId }) => new NodeExecutionEnv({ cwd: dir, shellEnv: { FREEHAND_SESSION: dirname(file(conversationId)) } }),
+      settings: { retry: { enabled: false }, compaction: { enabled: false, keepRecentTokens: 0 } },
+    }, ctx);
+    const root = await harness.root(ctx, {
+      agent: { model: { provider: 'faux', modelId: 'test' }, extensions, modelTools: [runtime.codemode], compaction: { enabled: false } },
+    });
+    const submission = await root.submit({ type: 'input', content: 'Run them.' }, ctx);
+    expect(await submission.wait(ctx)).toMatchObject({ status: 'done' });
+    await root.waitForIdle(ctx);
+    expect(sent).toHaveLength(5);
+    const results = (index: number) => JSON.stringify(sent[index]!.filter(m => m.role === 'toolResult').at(-1));
+    // The uncaught long failure: its exit line and where the output is, and none of the output.
+    expect(results(1)).toContain('[exit 3, ');
+    expect(results(1)).toMatch(/output not shown: all of it is in [^\]]+\.log\]/);
+    for (const messages of sent) expect(JSON.stringify(messages)).not.toContain('SPILLED-OUTPUT');
+    // A short failure still says why.
+    expect(results(2)).toContain('SMALL-REASON');
+    expect(results(2)).toContain('[exit 4, ');
+    // A script that catches the failure reads all of the output from its log.
+    expect(results(3)).toContain('exit=[exit 3 short=true read=2001');
+    // The named host function returns its whole answer to a variable; the tool that was not named stays out.
+    expect(results(4)).toContain(`length=${answer.length} end=-END denied=`);
+    expect(results(4)).toMatch(/denied=[^"]*privateDoor/);
+    expect(hidden).toBe(0);
+    for (const messages of sent) expect(JSON.stringify(messages)).not.toContain('CHILD-ANSWER-');
+    const system = JSON.stringify(sent[0]!.filter(m => m.role === 'system'));
+    expect(system).toContain(sentence);
+    expect(system).not.toContain('Host-only capability');
+  } finally {
+    await harness?.close(ctx);
+    await runtime.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 30_000);
+
+it('refuses a script function that is no identifier, is taken or has no line for the prompt', () => {
+  const bash = createFreeHandShellTool(() => tmpdir());
+  const make = (functions: { name: string; prompt: string }[]) => () =>
+    createRecursiveCodeMode({ file: () => join(tmpdir(), 'none'), harness: () => { throw new Error('unused'); }, models: createModels(), bash, functions });
+  for (const name of ['bash', 'codemode', 'has space', '1st', '']) expect(make([{ name, prompt: 'One line.' }])).toThrow(/script function|identifier/);
+  expect(make([{ name: 'delegate', prompt: 'One.' }, { name: 'delegate', prompt: 'Two.' }])).toThrow(/already there/);
+  for (const prompt of ['', '  ', 'two\nlines']) expect(make([{ name: 'delegate', prompt }])).toThrow(/one line for the prompt/);
+});
+
+it('shortens only a long failure that has a log', () => {
+  const tail = '[exit 1, 0.1s]';
+  const failed = (text: string, details: unknown = { logPath: '/made/up.log' }) => ({ output: [{ type: 'text', text }], isError: true, details });
+  const long = 'x'.repeat(FAILURE_SHOWN + 1);
+  expect(offloadFailure(failed(`${long}\n${tail}`)).output).toEqual([{ type: 'text', text: `${tail}\n[output not shown: all of it is in /made/up.log]` }]);
+  const kept = [
+    failed(`${'x'.repeat(FAILURE_SHOWN)}\n${tail}`), failed(tail), failed(`${long}\n${tail}`, {}), failed(`${long}\n${tail}`, null),
+    { output: [{ type: 'text', text: `${long}\n${tail}` }], details: { logPath: '/made/up.log' } },
+    { ...failed(`${long}\n${tail}`), output: [{ type: 'text', text: long }, { type: 'text', text: tail }] },
+  ];
+  for (const each of kept) expect(offloadFailure(each)).toBe(each);
+});
